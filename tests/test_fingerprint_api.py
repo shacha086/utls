@@ -7,6 +7,8 @@ generic public API.
 
 from __future__ import annotations
 
+import pytest
+
 import utls
 from utls import Fingerprint, SSLContext
 
@@ -96,3 +98,27 @@ def test_permute_extensions_constructor_override():
         permute_extensions=False,
     )
     assert fp.to_dict()["permute_extensions"] is False
+
+
+def test_copy_with_permute_extensions():
+    fp = Fingerprint.from_preset("chrome:131")
+    headers = fp.http_headers
+    fp2 = fp.copy_with(permute_extensions=False)
+    assert fp is not fp2
+    assert fp.to_dict()["permute_extensions"] is True
+    assert fp2.to_dict()["permute_extensions"] is False
+    assert fp2.http_headers == headers
+
+
+def test_copy_with_permute_trust_anchors():
+    fp = Fingerprint.from_preset("chrome:131")
+    assert fp.to_dict()["permute_trust_anchors"] is False
+    fp2 = fp.copy_with(permute_trust_anchors=True)
+    assert fp is not fp2
+    assert fp.to_dict()["permute_trust_anchors"] is False
+    assert fp2.to_dict()["permute_trust_anchors"] is True
+
+
+def test_copy_with_rejects_unknown_fields():
+    with pytest.raises(TypeError):
+        Fingerprint.from_preset("chrome:131").copy_with(no_such_field=True)

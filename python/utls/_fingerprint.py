@@ -37,6 +37,7 @@ class Fingerprint:
     (Chrome 110+ behaviour). It defaults to ``True``. Set it to ``False`` when
     replaying a captured non-Chrome ClientHello whose extension order is fixed;
     otherwise the wire order (and therefore JA3) changes on every connection.
+    :meth:`copy_with` returns a modified copy without touching the original.
     """
 
     __slots__ = ("_handle", "_http_headers")
@@ -117,6 +118,25 @@ class Fingerprint:
         """Parse a captured ClientHello (TLS record) into a Fingerprint."""
         handle = _core.Fingerprint.from_capture(raw_client_hello)
         return cls._wrap(handle)
+
+    def copy_with(self, **changes: Any) -> Fingerprint:
+        """Return a copy with the given ClientHello fields replaced.
+
+        ``changes`` uses the same names as :meth:`to_dict` / :meth:`from_dict`
+        (for example ``copy_with(permute_extensions=False)``). Unknown names
+        raise ``TypeError`` so typos do not silently produce an unchanged
+        fingerprint. ``http_headers`` is handled by the Python wrapper; all
+        TLS fields go through the core patch. The original fingerprint is left
+        untouched.
+        """
+        data = dict(changes)
+        if "http_headers" in data:
+            headers = data.pop("http_headers") or {}
+        else:
+            headers = self._http_headers
+        result = Fingerprint._wrap(self._handle.copy_with(data))
+        result._http_headers = dict(headers)
+        return result
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Fingerprint:

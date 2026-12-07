@@ -104,6 +104,31 @@ pub struct Fingerprint {
     pub permute_trust_anchors: bool,
 }
 
+/// A partial update for [`Fingerprint`]. Fields left as `None` keep their
+/// current value. Nullable spec fields use `Option<Option<T>>`: the outer
+/// `Some` means "the caller supplied this field", the inner value is the new
+/// setting (`None` clears the extension).
+#[derive(Debug, Clone, Default)]
+pub struct FingerprintPatch {
+    pub cipher_suites: Option<Vec<u16>>,
+    pub extensions_order: Option<Vec<u16>>,
+    pub permute_extensions: Option<bool>,
+    pub supported_groups: Option<Vec<u16>>,
+    pub key_shares: Option<Vec<u16>>,
+    pub signature_algorithms: Option<Vec<u16>>,
+    pub alpn: Option<Vec<String>>,
+    pub alps: Option<Vec<String>>,
+    pub alps_use_new_codepoint: Option<bool>,
+    pub compress_certificate: Option<Vec<CertCompressAlg>>,
+    pub record_size_limit: Option<Option<u16>>,
+    pub grease: Option<bool>,
+    pub grease_sigalgs: Option<bool>,
+    pub ech: Option<EchPolicy>,
+    pub padding: Option<Option<usize>>,
+    pub trust_anchors: Option<Option<Vec<u8>>>,
+    pub permute_trust_anchors: Option<bool>,
+}
+
 /// Certificate-compression algorithm IDs we know how to assert in the
 /// ClientHello. Mapping to wire codepoints:
 ///
@@ -172,6 +197,66 @@ impl Default for Fingerprint {
 }
 
 impl Fingerprint {
+    /// Return a copy with every field present in `patch` applied.
+    ///
+    /// Fields absent from the patch keep their current value. This is the
+    /// core building block behind Python's `Fingerprint.copy_with()`.
+    pub fn with_patch(&self, patch: &FingerprintPatch) -> Self {
+        let mut next = self.clone();
+        if let Some(v) = &patch.cipher_suites {
+            next.cipher_suites = v.clone();
+        }
+        if let Some(v) = &patch.extensions_order {
+            next.extensions_order = v.clone();
+        }
+        if let Some(v) = patch.permute_extensions {
+            next.permute_extensions = v;
+        }
+        if let Some(v) = &patch.supported_groups {
+            next.supported_groups = v.clone();
+        }
+        if let Some(v) = &patch.key_shares {
+            next.key_shares = v.clone();
+        }
+        if let Some(v) = &patch.signature_algorithms {
+            next.signature_algorithms = v.clone();
+        }
+        if let Some(v) = &patch.alpn {
+            next.alpn = v.clone();
+        }
+        if let Some(v) = &patch.alps {
+            next.alps = v.clone();
+        }
+        if let Some(v) = patch.alps_use_new_codepoint {
+            next.alps_use_new_codepoint = v;
+        }
+        if let Some(v) = &patch.compress_certificate {
+            next.compress_certificate = v.clone();
+        }
+        if let Some(v) = patch.record_size_limit {
+            next.record_size_limit = v;
+        }
+        if let Some(v) = patch.grease {
+            next.grease = v;
+        }
+        if let Some(v) = patch.grease_sigalgs {
+            next.grease_sigalgs = v;
+        }
+        if let Some(v) = &patch.ech {
+            next.ech = v.clone();
+        }
+        if let Some(v) = patch.padding {
+            next.padding = v;
+        }
+        if let Some(v) = &patch.trust_anchors {
+            next.trust_anchors = v.clone();
+        }
+        if let Some(v) = patch.permute_trust_anchors {
+            next.permute_trust_anchors = v;
+        }
+        next
+    }
+
     pub(crate) fn prepare_for_context(&mut self) -> Result<()> {
         self.validate()?;
         if !self.permute_trust_anchors {
@@ -399,5 +484,21 @@ impl FingerprintBuilder {
             self.0.extensions_order.push(TRUST_ANCHORS_EXTENSION);
         }
         self.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn with_patch_applies_only_present_fields() {
+        let base = Fingerprint::default();
+        let mut patch = FingerprintPatch::default();
+        patch.permute_extensions = Some(false);
+        let next = base.with_patch(&patch);
+        assert!(!next.permute_extensions);
+        assert!(base.permute_extensions);
+        assert_eq!(next.cipher_suites, base.cipher_suites);
     }
 }

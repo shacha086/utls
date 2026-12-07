@@ -54,3 +54,16 @@ def test_capture_rejects_truncated_record():
 def test_capture_rejects_non_handshake_record():
     with pytest.raises(ValueError):
         utls.Fingerprint.from_capture(b"\x17\x03\x03\x00\x05hello")
+
+
+def test_capture_can_disable_extension_permutation():
+    # A captured ClientHello has a concrete extension order. Replaying a copy
+    # returned by copy_with(permute_extensions=False) keeps that order (and
+    # therefore JA3) stable across connections.
+    raw = _build_minimal_client_hello()
+    fp = utls.Fingerprint.from_capture(raw)
+    assert fp.to_dict()["permute_extensions"] is True
+    fp2 = fp.copy_with(permute_extensions=False)
+    d = fp2.to_dict()
+    assert d["permute_extensions"] is False
+    assert d["extensions_order"] == [0, 16, 43]
