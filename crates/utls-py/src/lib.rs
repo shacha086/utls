@@ -203,6 +203,7 @@ impl PyFingerprint {
         padding = None,
         trust_anchors = None,
         permute_trust_anchors = false,
+        permute_extensions = true,
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -222,10 +223,12 @@ impl PyFingerprint {
         padding: Option<usize>,
         trust_anchors: Option<Vec<u8>>,
         permute_trust_anchors: bool,
+        permute_extensions: bool,
     ) -> PyResult<Self> {
         let mut b = core::Fingerprint::builder()
             .cipher_suites(cipher_suites.unwrap_or_default())
             .extensions_order(extensions_order.unwrap_or_default())
+            .permute_extensions(permute_extensions)
             .supported_groups(supported_groups.unwrap_or_default())
             .key_shares(key_shares.unwrap_or_default())
             .signature_algorithms(signature_algorithms.unwrap_or_default())

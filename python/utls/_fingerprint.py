@@ -32,6 +32,11 @@ class Fingerprint:
     ``permute_trust_anchors=True`` shuffles IDs once per ``set_fingerprint``
     installation, with the resulting order shared by that context's connections
     and ECH forks. Captures preserve their observed order by default.
+
+    ``permute_extensions`` controls BoringSSL's per-handshake extension shuffle
+    (Chrome 110+ behaviour). It defaults to ``True``. Set it to ``False`` when
+    replaying a captured non-Chrome ClientHello whose extension order is fixed;
+    otherwise the wire order (and therefore JA3) changes on every connection.
     """
 
     __slots__ = ("_handle", "_http_headers")
@@ -47,6 +52,7 @@ class Fingerprint:
         ja4: str | None = None,
         cipher_suites: Iterable[int] | None = None,
         extensions_order: Iterable[int] | None = None,
+        permute_extensions: bool = True,
         supported_groups: Iterable[int] | None = None,
         key_shares: Iterable[int] | None = None,
         signature_algorithms: Iterable[int] | None = None,
@@ -75,6 +81,7 @@ class Fingerprint:
         self._handle = _core.Fingerprint(
             cipher_suites=list(cipher_suites or ()),
             extensions_order=list(extensions_order or ()),
+            permute_extensions=permute_extensions,
             supported_groups=list(supported_groups or ()),
             key_shares=list(key_shares or ()),
             signature_algorithms=list(signature_algorithms or ()),
@@ -125,6 +132,7 @@ class Fingerprint:
         return cls(
             cipher_suites=data.get("cipher_suites"),
             extensions_order=data.get("extensions_order"),
+            permute_extensions=bool(data.get("permute_extensions", True)),
             supported_groups=data.get("supported_groups"),
             key_shares=data.get("key_shares"),
             signature_algorithms=data.get("signature_algorithms"),

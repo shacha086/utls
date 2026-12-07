@@ -72,3 +72,27 @@ def test_context_fingerprint_getter_falls_back_to_core_handle():
     # match the preset we installed.
     preset = Fingerprint.from_preset("chrome:131").to_dict()["cipher_suites"]
     assert fp2.to_dict()["cipher_suites"] == preset
+
+
+def test_permute_extensions_round_trips():
+    # Chrome-style profiles permute by default; the flag must survive a
+    # dict round-trip so captured non-Chrome profiles can opt out.
+    d = Fingerprint.from_preset("chrome:131").to_dict()
+    assert d["permute_extensions"] is True
+    d["permute_extensions"] = False
+    assert Fingerprint.from_dict(d).to_dict()["permute_extensions"] is False
+
+
+def test_permute_extensions_defaults_true_when_absent():
+    d = Fingerprint.from_preset("chrome:131").to_dict()
+    del d["permute_extensions"]
+    assert Fingerprint.from_dict(d).to_dict()["permute_extensions"] is True
+
+
+def test_permute_extensions_constructor_override():
+    fp = Fingerprint(
+        cipher_suites=[0x1301],
+        extensions_order=[0, 43],
+        permute_extensions=False,
+    )
+    assert fp.to_dict()["permute_extensions"] is False
