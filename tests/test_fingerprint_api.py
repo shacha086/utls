@@ -7,6 +7,8 @@ generic public API.
 
 from __future__ import annotations
 
+import pytest
+
 import utls
 from utls import Fingerprint, SSLContext
 
@@ -72,3 +74,51 @@ def test_context_fingerprint_getter_falls_back_to_core_handle():
     # match the preset we installed.
     preset = Fingerprint.from_preset("chrome:131").to_dict()["cipher_suites"]
     assert fp2.to_dict()["cipher_suites"] == preset
+
+
+def test_permute_extensions_round_trips():
+    # Chrome-style profiles permute by default; the flag must survive a
+    # dict round-trip so captured non-Chrome profiles can opt out.
+    d = Fingerprint.from_preset("chrome:131").to_dict()
+    assert d["permute_extensions"] is True
+    d["permute_extensions"] = False
+    assert Fingerprint.from_dict(d).to_dict()["permute_extensions"] is False
+
+
+def test_permute_extensions_defaults_true_when_absent():
+    d = Fingerprint.from_preset("chrome:131").to_dict()
+    del d["permute_extensions"]
+    assert Fingerprint.from_dict(d).to_dict()["permute_extensions"] is True
+
+
+def test_permute_extensions_constructor_override():
+    fp = Fingerprint(
+        cipher_suites=[0x1301],
+        extensions_order=[0, 43],
+        permute_extensions=False,
+    )
+    assert fp.to_dict()["permute_extensions"] is False
+
+
+def test_copy_with_permute_extensions():
+    fp = Fingerprint.from_preset("chrome:131")
+    headers = fp.http_headers
+    fp2 = fp.copy_with(permute_extensions=False)
+    assert fp is not fp2
+    assert fp.to_dict()["permute_extensions"] is True
+    assert fp2.to_dict()["permute_extensions"] is False
+    assert fp2.http_headers == headers
+
+
+def test_copy_with_permute_trust_anchors():
+    fp = Fingerprint.from_preset("chrome:131")
+    assert fp.to_dict()["permute_trust_anchors"] is False
+    fp2 = fp.copy_with(permute_trust_anchors=True)
+    assert fp is not fp2
+    assert fp.to_dict()["permute_trust_anchors"] is False
+    assert fp2.to_dict()["permute_trust_anchors"] is True
+
+
+def test_copy_with_rejects_unknown_fields():
+    with pytest.raises(TypeError):
+        Fingerprint.from_preset("chrome:131").copy_with(no_such_field=True)

@@ -32,6 +32,12 @@ class Fingerprint:
     ``permute_trust_anchors=True`` shuffles IDs once per ``set_fingerprint``
     installation, with the resulting order shared by that context's connections
     and ECH forks. Captures preserve their observed order by default.
+
+    ``permute_extensions`` controls BoringSSL's per-handshake extension shuffle
+    (Chrome 110+ behaviour). It defaults to ``True``. Set it to ``False`` when
+    replaying a captured non-Chrome ClientHello whose extension order is fixed;
+    otherwise the wire order (and therefore JA3) changes on every connection.
+    :meth:`copy_with` returns a modified copy without touching the original.
     """
 
     __slots__ = ("_handle", "_http_headers")
@@ -47,6 +53,7 @@ class Fingerprint:
         ja4: str | None = None,
         cipher_suites: Iterable[int] | None = None,
         extensions_order: Iterable[int] | None = None,
+        permute_extensions: bool = True,
         supported_groups: Iterable[int] | None = None,
         key_shares: Iterable[int] | None = None,
         signature_algorithms: Iterable[int] | None = None,
@@ -75,6 +82,7 @@ class Fingerprint:
         self._handle = _core.Fingerprint(
             cipher_suites=list(cipher_suites or ()),
             extensions_order=list(extensions_order or ()),
+            permute_extensions=permute_extensions,
             supported_groups=list(supported_groups or ()),
             key_shares=list(key_shares or ()),
             signature_algorithms=list(signature_algorithms or ()),
@@ -111,6 +119,25 @@ class Fingerprint:
         handle = _core.Fingerprint.from_capture(raw_client_hello)
         return cls._wrap(handle)
 
+    def copy_with(self, **changes: Any) -> Fingerprint:
+        """Return a copy with the given ClientHello fields replaced.
+
+        ``changes`` uses the same names as :meth:`to_dict` / :meth:`from_dict`
+        (for example ``copy_with(permute_extensions=False)``). Unknown names
+        raise ``TypeError`` so typos do not silently produce an unchanged
+        fingerprint. ``http_headers`` is handled by the Python wrapper; all
+        TLS fields go through the core patch. The original fingerprint is left
+        untouched.
+        """
+        data = dict(changes)
+        if "http_headers" in data:
+            headers = data.pop("http_headers") or {}
+        else:
+            headers = self._http_headers
+        result = Fingerprint._wrap(self._handle.copy_with(data))
+        result._http_headers = dict(headers)
+        return result
+
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Fingerprint:
         """Inverse of :meth:`to_dict`."""
@@ -125,6 +152,7 @@ class Fingerprint:
         return cls(
             cipher_suites=data.get("cipher_suites"),
             extensions_order=data.get("extensions_order"),
+            permute_extensions=bool(data.get("permute_extensions", True)),
             supported_groups=data.get("supported_groups"),
             key_shares=data.get("key_shares"),
             signature_algorithms=data.get("signature_algorithms"),

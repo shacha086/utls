@@ -203,6 +203,7 @@ impl PyFingerprint {
         padding = None,
         trust_anchors = None,
         permute_trust_anchors = false,
+        permute_extensions = true,
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -222,10 +223,12 @@ impl PyFingerprint {
         padding: Option<usize>,
         trust_anchors: Option<Vec<u8>>,
         permute_trust_anchors: bool,
+        permute_extensions: bool,
     ) -> PyResult<Self> {
         let mut b = core::Fingerprint::builder()
             .cipher_suites(cipher_suites.unwrap_or_default())
             .extensions_order(extensions_order.unwrap_or_default())
+            .permute_extensions(permute_extensions)
             .supported_groups(supported_groups.unwrap_or_default())
             .key_shares(key_shares.unwrap_or_default())
             .signature_algorithms(signature_algorithms.unwrap_or_default())
@@ -267,6 +270,86 @@ impl PyFingerprint {
             })?,
         };
         let inner = b.ech(ech_policy).build();
+        inner.validate().map_err(map_err)?;
+        Ok(Self { inner })
+    }
+
+    /// Apply a partial spec update and return a new immutable handle.
+    ///
+    /// `changes` uses the same field names as the constructor / `to_dict()`.
+    /// Unknown keys raise `TypeError`; nullable fields (`record_size_limit`,
+    /// `padding`, `trust_anchors`) accept `None` to clear them.
+    fn copy_with(&self, changes: &Bound<'_, PyDict>) -> PyResult<Self> {
+        use core::fingerprint::spec::{CertCompressAlg, EchPolicy, FingerprintPatch};
+
+        let mut patch = FingerprintPatch::default();
+        for (key, value) in changes.iter() {
+            let key: String = key.extract()?;
+            match key.as_str() {
+                "cipher_suites" => patch.cipher_suites = Some(value.extract()?),
+                "extensions_order" => patch.extensions_order = Some(value.extract()?),
+                "permute_extensions" => patch.permute_extensions = Some(value.extract()?),
+                "supported_groups" => patch.supported_groups = Some(value.extract()?),
+                "key_shares" => patch.key_shares = Some(value.extract()?),
+                "signature_algorithms" => {
+                    patch.signature_algorithms = Some(value.extract()?)
+                }
+                "alpn" => patch.alpn = Some(value.extract()?),
+                "alps" => patch.alps = Some(value.extract()?),
+                "alps_use_new_codepoint" => {
+                    patch.alps_use_new_codepoint = Some(value.extract()?)
+                }
+                "compress_certificate" => {
+                    let names: Vec<String> = value.extract()?;
+                    let mut algs = Vec::with_capacity(names.len());
+                    for name in names {
+                        let alg = CertCompressAlg::from_name(&name).ok_or_else(|| {
+                            PyValueError::new_err(format!(
+                                "unknown compress_certificate algorithm: {name:?} (allowed: zlib, brotli, zstd)"
+                            ))
+                        })?;
+                        algs.push(alg);
+                    }
+                    patch.compress_certificate = Some(algs);
+                }
+                "record_size_limit" => patch.record_size_limit = Some(value.extract()?),
+                "grease" => patch.grease = Some(value.extract()?),
+                "grease_sigalgs" => patch.grease_sigalgs = Some(value.extract()?),
+                "ech" => {
+                    let policy = if value.is_none() {
+                        EchPolicy::Off
+                    } else if let Ok(flag) = value.extract::<bool>() {
+                        if flag {
+                            EchPolicy::Grease
+                        } else {
+                            EchPolicy::Off
+                        }
+                    } else if let Ok(bytes) = value.extract::<&[u8]>() {
+                        EchPolicy::Real(bytes.to_vec())
+                    } else {
+                        return Err(PyValueError::new_err("ech must be bool or bytes"));
+                    };
+                    patch.ech = Some(policy);
+                }
+                "padding" => patch.padding = Some(value.extract()?),
+                "trust_anchors" => {
+                    patch.trust_anchors = Some(if value.is_none() {
+                        None
+                    } else {
+                        Some(value.extract::<Vec<u8>>()?)
+                    });
+                }
+                "permute_trust_anchors" => {
+                    patch.permute_trust_anchors = Some(value.extract()?)
+                }
+                _ => {
+                    return Err(PyTypeError::new_err(format!(
+                        "unknown fingerprint field: {key:?}"
+                    )));
+                }
+            }
+        }
+        let inner = self.inner.with_patch(&patch);
         inner.validate().map_err(map_err)?;
         Ok(Self { inner })
     }
